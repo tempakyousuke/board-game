@@ -6,8 +6,8 @@
 //   - 全員が「本当」なら答え合わせはせず、次の人がもっと大きい宣言をする。
 //   - 1人でも「うそ」に賭けたら全員のサイコロを公開する。
 //     賭けを外した人は全員1個失い、宣言がうそだったら宣言した人も1個失う。
-// ・だれかのサイコロがなくなったら終了。残りが多い人の勝ち
-//   (同数なら、本当の宣言で引っかけた人数が多い人)。
+// ・サイコロがなくなった人は脱落。宣言も賭けもしない。最後の1人になった人の勝ち。
+//   (順位は、あとまで残った順。同時に脱落したら、本当の宣言で引っかけた人数が多い人が上。)
 
 import { assert, makeResult } from './common.js';
 import { randInt } from '../rng.js';
@@ -57,6 +57,15 @@ export function minQuantity(claim, face) {
 
 export const totalDice = (state) => state.counts.reduce((a, b) => a + b, 0);
 
+/** seat の次の、まだサイコロを持っている人。 */
+function nextAlive(state, seat) {
+  for (let step = 1; step <= state.n; step++) {
+    const s = (seat + step) % state.n;
+    if (state.counts[s] > 0) return s;
+  }
+  return seat;
+}
+
 function roll(state, rng) {
   state.hands = state.counts.map((count) => Array.from({ length: count }, () => 1 + randInt(rng, FACES)).sort((a, b) => a - b));
 }
@@ -75,6 +84,7 @@ export function setup({ n, rng }) {
     phase: 'claim', // claim: 宣言する / bet: ほかの全員が賭ける / reveal: 答え合わせ
     reveal: null,
     tricked: new Array(n).fill(0), // 本当の宣言を「うそ」と言わせた、のべ人数
+    outAt: new Array(n).fill(0), // 脱落したラウンド (残っていれば 0)
     over: false,
     result: null,
   };
@@ -117,23 +127,23 @@ export function act(state, seat, action, rng) {
   assert(action.type === 'bet', '不明な操作です');
   assert(state.phase === 'bet', 'いまは賭けられません');
   assert(seat !== state.claimant, '宣言した人は賭けません');
+  assert(state.counts[seat] > 0, '脱落した人は賭けられません');
   assert(typeof action.believe === 'boolean', '「本当」か「うそ」を選んでください');
   // 全員がそろうまでは選び直せる。
   state.bets[seat] = action.believe;
-  const waiting = state.bets.some((bet, s) => s !== state.claimant && bet === null);
+  const waiting = state.bets.some((bet, s) => s !== state.claimant && state.counts[s] > 0 && bet === null);
   if (!waiting) settle(state);
 }
 
 function settle(state) {
   const { n, claim, claimant } = state;
-  const others = Array.from({ length: n }, (_, s) => s).filter((s) => s !== claimant);
+  const others = Array.from({ length: n }, (_, s) => s).filter((s) => s !== claimant && state.counts[s] > 0);
   const doubters = others.filter((s) => state.bets[s] === false);
-  const next = (claimant + 1) % n;
 
   // 全員が信じた: 答え合わせはせず、次の人がもっと大きい宣言をする。
   // (これ以上大きい宣言がないときだけは、そのまま答え合わせ。)
   if (doubters.length === 0 && canRaise(claim, totalDice(state))) {
-    state.claimant = next;
+    state.claimant = nextAlive(state, claimant);
     state.bets = new Array(n).fill(null);
     state.phase = 'claim';
     return;
@@ -142,8 +152,12 @@ function settle(state) {
   const real = state.hands.reduce((sum, hand) => sum + countFace(hand, claim.f), 0);
   const truth = real >= claim.q;
   const losers = truth ? doubters : [claimant, ...others.filter((s) => state.bets[s] === true)];
-  for (const s of losers) state.counts[s]--;
+  for (const s of losers) {
+    state.counts[s]--;
+    if (state.counts[s] === 0) state.outAt[s] = state.round;
+  }
   if (truth) state.tricked[claimant] += doubters.length;
+  const next = nextAlive(state, claimant);
 
   state.reveal = {
     seat: claimant,
@@ -156,13 +170,15 @@ function settle(state) {
     next,
   };
 
-  if (state.counts.some((count) => count === 0)) {
+  // 残りが1人になったら終了 (最後の人たちが同時に0個になることもある)。
+  if (state.counts.filter((count) => count > 0).length <= 1) {
     state.phase = 'over';
     state.over = true;
+    // あとまで残った人が上。同時なら、引っかけた人数が多い人が上。
     state.result = makeResult(state.counts.slice(), {
       unit: '個',
-      detail: { tricked: state.tricked.slice() },
-      tiebreak: state.tricked.slice(),
+      detail: { tricked: state.tricked.slice(), outAt: state.outAt.slice() },
+      tiebreak: state.outAt.map((round, s) => (round === 0 ? 1e6 : round * 1000) + state.tricked[s]),
     });
   } else {
     state.phase = 'reveal';
@@ -196,7 +212,7 @@ export function pending(state) {
   if (state.over) return [];
   if (state.phase === 'reveal') return Array.from({ length: state.n }, (_, s) => s);
   if (state.phase === 'claim') return [state.claimant];
-  return state.bets.map((bet, s) => (s !== state.claimant && bet === null ? s : -1)).filter((s) => s >= 0);
+  return state.bets.map((bet, s) => (s !== state.claimant && state.counts[s] > 0 && bet === null ? s : -1)).filter((s) => s >= 0);
 }
 
 // ---- 確率 ------------------------------------------------------------------
@@ -251,7 +267,7 @@ function belief(state, seat) {
 }
 
 function botBet(state, seat, rng) {
-  const next = seat === (state.claimant + 1) % state.n;
+  const next = seat === nextAlive(state, state.claimant);
   const line = (next ? TRUST_LINE_NEXT : TRUST_LINE) + (rng() - 0.5) * 0.16;
   return { type: 'bet', believe: belief(state, seat) >= line };
 }
@@ -261,7 +277,7 @@ function botClaim(state, seat, rng) {
   const total = totalDice(state);
   const mine = state.hands[seat];
   const unknown = total - mine.length;
-  const others = state.n - 1;
+  const others = state.counts.filter((count) => count > 0).length - 1;
   const from = state.claim ? state.claim.q : 1;
   let best = null;
   let bestValue = -Infinity;
@@ -287,6 +303,7 @@ function botClaim(state, seat, rng) {
 
 export function bot(state, seat, rng) {
   if (state.phase === 'reveal') return { type: 'next' };
+  if (state.counts[seat] === 0) return null;
   if (state.phase === 'claim') return botClaim(state, seat, rng);
   return botBet(state, seat, rng);
 }

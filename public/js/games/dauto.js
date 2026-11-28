@@ -16,14 +16,15 @@ function roughly(dice) {
 
 function Board({ view, seat, players, act }) {
   const { claim, reveal, phase } = view;
-  const playing = seat >= 0 && !view.over;
+  const out = seat >= 0 && view.counts[seat] === 0;
+  const playing = seat >= 0 && !view.over && !out;
   const mine = view.myDice;
   // 場に出ている宣言をした人。全員が信じたあとは、次に宣言する人 (view.claimant) とは別人になる。
   const owner = reveal ? reveal.seat : view.claims.length > 0 ? view.claims[view.claims.length - 1].seat : -1;
   const speaker = reveal ? reveal.seat : view.claimant;
   const myClaim = playing && phase === 'claim' && view.claimant === seat;
   const myBetTurn = playing && phase === 'bet' && view.claimant !== seat;
-  const waitingFor = view.submitted.filter((done, s) => !done && s !== view.claimant).length;
+  const waitingFor = view.submitted.filter((done, s) => !done && s !== view.claimant && view.counts[s] > 0).length;
   const callName = (s) => (s === seat ? 'あなた' : `${players[s]?.name ?? '?'} さん`);
 
   // 宣言を組み立てているあいだの選択。宣言が進むたびに、えらび直しになる。
@@ -67,7 +68,7 @@ function Board({ view, seat, players, act }) {
   const counted = (d) => focus !== null && (d === focus || d === WILD);
 
   let status;
-  if (view.over) status = 'サイコロがなくなった人がいます。ゲーム終了！';
+  if (view.over) status = '最後の1人が決まりました。ゲーム終了！';
   else if (phase === 'reveal') {
     status = reveal.truth
       ? '宣言は本当でした！「うそ」に賭けた人がサイコロを失います'
@@ -77,7 +78,7 @@ function Board({ view, seat, players, act }) {
     if (myClaim) status = believed ? '全員が「本当」に賭けました。もっと大きい宣言をしましょう' : 'あなたの番です。最初の宣言をしましょう';
     else status = believed ? `全員が「本当」に賭けました。${callName(view.claimant)}がもっと大きい宣言をします` : `${callName(view.claimant)}が宣言を考えています`;
   } else if (seat === view.claimant) status = `みんなが賭けています…（あと ${waitingFor} 人）`;
-  else if (!myBetTurn) status = `あと ${waitingFor} 人が考えています`;
+  else if (!myBetTurn) status = `${out ? 'あなたは脱落しました。' : ''}あと ${waitingFor} 人が考えています`;
   else if (view.myBet === null) status = 'この宣言は本当？ それとも、うそ？';
   else status = waitingFor > 0 ? `「${view.myBet ? '本当' : 'うそ'}」に賭けました。あと ${waitingFor} 人を待っています…` : '全員そろいました';
 
@@ -288,7 +289,7 @@ function Board({ view, seat, players, act }) {
           </div>
         `}
 
-        <p class="du-legend">賭けを外すとサイコロを1個失います。だれかが0個になったら終了、残りが多い人の勝ち。</p>
+        <p class="du-legend">賭けを外すとサイコロを1個失います。0個になったら脱落。最後の1人になった人の勝ち。</p>
       </div>
     </div>
   `;
@@ -324,8 +325,9 @@ function Rules() {
       </ul>
       <h3>終了</h3>
       <ul>
-        <li>だれかのサイコロが <b>0個</b>になったら終了。<b>残りが多い人の勝ち</b>です。</li>
-        <li>同じ個数なら、本当の宣言で「うそ」と言わせた人数（引っかけた人数）が多い人が上です。</li>
+        <li>サイコロが <b>0個</b>になった人は<b>脱落</b>。宣言も賭けもせず、見守ります。</li>
+        <li><b>最後の1人</b>になった人の勝ち。順位は、あとまで残った順です。</li>
+        <li>同時に脱落したら、本当の宣言で「うそ」と言わせた人数（引っかけた人数）が多い人が上です。</li>
       </ul>
       <h3>こまかいルール</h3>
       <ul>
@@ -353,6 +355,7 @@ export default {
   turnSeats: (view, pending) => (view.phase === 'reveal' ? [] : pending),
   extra: (view, s) => {
     if (view.over) return view.tricked[s] > 0 ? `引っかけ ${view.tricked[s]}人` : '';
+    if (view.counts[s] === 0) return '脱落';
     if (view.phase === 'reveal') return view.reveal.losers.includes(s) ? '−1' : '';
     if (s === view.claimant) return view.phase === 'claim' ? '📣 宣言中' : '📣 宣言';
     if (view.phase === 'bet') return view.submitted[s] ? '✅' : '🤔';

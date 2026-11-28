@@ -172,29 +172,64 @@ test('dauto: これ以上大きい宣言がないときは、全員が信じて�
   assert.deepEqual(truth.state.counts, [2, 2]);
 });
 
-test('dauto: だれかのサイコロがなくなったら終了。残りが多い人の勝ち', () => {
+test('dauto: サイコロがなくなった人は脱落。宣言も賭けもせず、番はとばされる', () => {
   const { state, rng } = table([[2, 2, 3], [4], [1, 1, 6], [2, 3]]);
   round(state, rng, 3, 6, { 1: false, 2: true, 3: true });
-  assert.equal(state.over, true);
-  assert.equal(state.phase, 'over');
+  assert.equal(state.over, false, '1人が脱落しても続く');
+  assert.equal(state.phase, 'reveal');
   assert.deepEqual(state.counts, [3, 0, 3, 2]);
-  assert.deepEqual(game.pending(state), []);
-  // 席0 と 席2 は同じ3個。席0 は本当の宣言で1人引っかけたので上。
-  assert.deepEqual(state.result.scores, [3, 0, 3, 2]);
-  assert.deepEqual(state.result.places, [1, 4, 2, 3]);
-  assert.deepEqual(state.result.winners, [0]);
-  assert.deepEqual(state.result.detail.tricked, [1, 0, 0, 0]);
-  assert.throws(() => game.act(state, 0, { type: 'next' }, rng), GameError);
-  // 最後の答え合わせは、終わったあとも見える。
-  assert.deepEqual(game.view(state, 3).reveal.losers, [1]);
+  assert.equal(state.reveal.next, 2, '脱落した席1 をとばして、席2 から');
+  game.act(state, 1, { type: 'next' }, rng);
+  assert.equal(state.claimant, 2);
+  assert.deepEqual(state.hands.map((hand) => hand.length), [3, 0, 3, 2]);
+  game.act(state, 2, { type: 'claim', q: 1, f: 2 }, rng);
+  assert.deepEqual(game.pending(state).sort(), [0, 3], '脱落した人は賭けない');
+  assert.throws(() => game.act(state, 1, { type: 'bet', believe: true }, rng), GameError);
+  assert.equal(game.bot(state, 1, rng), null);
+  game.act(state, 0, { type: 'bet', believe: true }, rng);
+  game.act(state, 3, { type: 'bet', believe: true }, rng);
+  // 全員 (残っている2人) が信じたので、次は席3 が上げる。
+  assert.equal(state.phase, 'claim');
+  assert.equal(state.claimant, 3);
 });
 
-test('dauto: 引っかけた人数も同じなら同率', () => {
-  const { state, rng } = table([[2, 2, 3], [4], [1, 1, 6]], 1);
-  round(state, rng, 5, 4, { 0: false, 2: false });
+test('dauto: 最後の1人になったら終了。順位は、あとまで残った順', () => {
+  const { state, rng } = table([[2, 2, 3], [4], [1, 1, 6]]);
+  state.round = 4;
+  state.counts = [3, 0, 1];
+  state.hands[1] = [];
+  state.outAt = [0, 2, 0];
+  // 席0 の本当の宣言 (2 が 4個: 2,2 とワイルド2個) を、席2 が疑って最後の1個を失う。
+  round(state, rng, 4, 2, { 2: false });
   assert.equal(state.over, true);
-  assert.deepEqual(state.result.places, [1, 3, 1]);
-  assert.deepEqual(state.result.winners, [0, 2]);
+  assert.equal(state.phase, 'over');
+  assert.deepEqual(state.counts, [3, 0, 0]);
+  assert.deepEqual(game.pending(state), []);
+  assert.deepEqual(state.result.winners, [0]);
+  assert.deepEqual(state.result.places, [1, 3, 2], '先に脱落した席1 が下');
+  assert.throws(() => game.act(state, 0, { type: 'next' }, rng), GameError);
+  assert.deepEqual(game.view(state, 1).reveal.losers, [2]);
+});
+
+test('dauto: 最後の2人が同時に0個になったら、引っかけた人数が多い人が上。同じなら同率', () => {
+  const play = (tricked) => {
+    const { state, rng } = table([[3], [4], [5]], 0);
+    state.round = 6;
+    state.counts = [1, 1, 0];
+    state.hands[2] = [];
+    state.outAt = [0, 0, 1];
+    state.tricked = tricked;
+    // 席0 のうその宣言を、席1 が信じる → 2人とも最後の1個を失う。
+    round(state, rng, 2, 6, { 1: true });
+    return state;
+  };
+  const a = play([2, 0, 0]);
+  assert.equal(a.over, true);
+  assert.deepEqual(a.counts, [0, 0, 0]);
+  assert.deepEqual(a.result.places, [1, 2, 3]);
+  const b = play([0, 0, 5]);
+  assert.deepEqual(b.result.places, [1, 1, 3]);
+  assert.deepEqual(b.result.winners, [0, 1]);
 });
 
 test('dauto: CPU は確実な宣言を信じ、ありえない宣言を疑う', () => {
