@@ -1,13 +1,16 @@
-// ロシアンたこパと、わさび係はだれだ のルールを確かめる。
+// ロシアンたこパのルールを確かめる。
+// 「わさび係」の進め方 (わさびを入れるのが毎回1人だけ) は、ゲームとしては外したが、
+// 仕組みは takopa.js に残っているので、ここで確かめ続ける。
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as game from '../shared/games/takopa.js';
-import * as role from '../shared/games/wasabi.js';
 import { GameError } from '../shared/games/common.js';
 import { mulberry32 } from '../shared/rng.js';
 
 const { SLOTS, RULES, ROUNDS_BY_PLAYERS } = game;
+/** わさびを入れるのが毎回1人だけの進め方。 */
+const role = { ...game, setup: (args) => game.setupWith(args, 'role') };
 
 /** 仕込みを終えて、宣言が始まるところまで進める。slots は席ごとのわさびの位置 (0 = なし)。 */
 function table(slots, dealer = 0) {
@@ -218,7 +221,6 @@ test('takopa: 親が全員に同じ回数まわったら終了。同点なら成
 });
 
 test('wasabi: わさびが入るのは、こっそり決まった1人の皿だけ', () => {
-  assert.equal(role.meta.minPlayers, 4);
   let trappers = new Set();
   for (let seed = 1; seed <= 40; seed++) {
     const rng = mulberry32(seed);
