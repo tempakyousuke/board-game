@@ -4243,6 +4243,20 @@ button.game-card-main {
   box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18);
   flex: none;
 }
+.tp-piece.is-pick {
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+  border: 3px solid #ffd166;
+  box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.45);
+  animation: tp-pick 1.1s ease-in-out infinite;
+}
+@keyframes tp-pick {
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 209, 102, 0.25);
+  }
+}
 .tp-plate.is-small .tp-piece {
   width: 20px;
   height: 20px;
