@@ -58,7 +58,7 @@ export function Lobby({ snap, send, notify }) {
   else if (count > meta.maxPlayers) hint = `このゲームは ${meta.maxPlayers} 人まで。${count - meta.maxPlayers} 人が観戦にまわってください`;
 
   return html`
-    <main class="page">
+    <main class="page page-lobby">
       <${ShareBox} code=${room.code} notify=${notify} />
 
       <section class="card">
@@ -94,7 +94,7 @@ export function Lobby({ snap, send, notify }) {
         </button>
       </section>
 
-      <section class="card">
+      <section class="card lobby-games">
         <div class="card-head">
           <h2>ゲームをえらぶ</h2>
           ${!isHost && html`<small class="muted">${host?.name ?? 'ホスト'} さんが選びます</small>`}
